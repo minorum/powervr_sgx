@@ -5869,6 +5869,12 @@ dep_lod_units(nir_shader *nir, bool no_pds)
    nir_foreach_function_impl (impl, nir) {
       nir_foreach_block (b, impl) {
          nir_foreach_instr (instr, b) {
+            if (instr->type == nir_instr_type_tex && getenv("SGX_KEY_DUMP")) {
+               nir_tex_instr *dt = nir_instr_as_tex(instr);
+               fprintf(stderr, "key-dump: tex op %d dim %d lod_sample %d pds %d dep %d units 0x%x\n",
+                       dt->op, dt->sampler_dim, lod_sample(dt), pds_sample(dt),
+                       dep_lod_sample(dt, no_pds), tex_units(dt));
+            }
             if (instr->type == nir_instr_type_tex &&
                 dep_lod_sample(nir_instr_as_tex(instr), no_pds))
                units |= tex_units(nir_instr_as_tex(instr));
@@ -10603,6 +10609,24 @@ fs_for(struct sgx_context *ctx, struct sgx_pipe_shader *fs, bool lines)
                           : ctx->blend_color.color[c];
             }
          }
+      }
+   }
+   if (getenv("SGX_KEY_DUMP")) {
+      struct tex_key dk;
+      bool kv = tex_key_of(fs->nir, fs->dep_lod_units, fs->offset_units,
+                           ctx->base.screen->shader_caps[MESA_SHADER_FRAGMENT].integers,
+                           ctx->views, ctx->samplers, &dk);
+      fprintf(stderr, "key-dump: variant %d dep_lod 0x%x dep_mip 0x%x lod_ctl 0x%x\n",
+              kv, fs->dep_lod_units, dk.dep_mip, dk.lod_ctl);
+      for (unsigned u = 0; u < 4; u++) {
+         const struct pipe_sampler_view *v = ctx->views[u];
+         const struct pipe_sampler_state *ss = ctx->samplers[u];
+         if (v)
+            fprintf(stderr, "key-dump: unit %u tgt %d lvl %u-%u fmt %d mip %d min %d mag %d\n",
+                    u, v->target, v->u.tex.first_level, v->u.tex.last_level,
+                    v->format, ss ? (int)ss->min_mip_filter : -1,
+                    ss ? (int)ss->min_img_filter : -1,
+                    ss ? (int)ss->mag_img_filter : -1);
       }
    }
    if (!tex_key_of(fs->nir, fs->dep_lod_units, fs->offset_units,
