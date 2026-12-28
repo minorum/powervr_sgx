@@ -6077,6 +6077,17 @@ lower_dep_lod(nir_builder *b, nir_tex_instr *tex, void *data)
    return true;
 }
 
+/* A host-tiled core's biased 2D sample (ht_bias_grad), the texture state
+ * unknown when the program is made: lower_dep_lod's gradients for every unit */
+static bool
+lower_ht_bias(nir_builder *b, nir_tex_instr *tex, void *data)
+{
+   if (tex->op != nir_texop_txb || tex->sampler_dim != GLSL_SAMPLER_DIM_2D ||
+       tex->is_shadow)
+      return false;
+   return lower_dep_lod(b, tex, data);
+}
+
 /* A unit whose sampler asks for a LOD bias, MIN_LOD or MAX_LOD the texture
  * words can't give (STATE.md: T0 b21-26 biases down only, and nothing
  * clamps): a mipmapped view (lower_lod_ctl).  Also a 1D, 1D array, cube
@@ -8209,6 +8220,13 @@ compile_shader_out(struct sgx_context *ctx, struct sgx_pipe_shader *so,
       /* (sgx_lower_tex lowers the others with native integers) */
       if (!opts.native_integers)
          NIR_PASS(_, nir, nir_lower_tex, &txd);
+   }
+   if (screen->core->host_tiled && screen->core->ht_bias_grad && !vertex) {
+      struct dep_lod_data d = {~0u, 0, true};
+
+      nir_divergence_analysis(nir);
+      NIR_PASS(_, nir, nir_shader_tex_pass, lower_ht_bias,
+               nir_metadata_control_flow, &d);
    }
    /* a projective read on a USSE2 core: the coordinate divided in the shader (so a dependent read),
     * with or without the native integers the rest of the texture lowering needs */
