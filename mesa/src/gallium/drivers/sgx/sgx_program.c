@@ -6082,9 +6082,20 @@ lower_dep_lod(nir_builder *b, nir_tex_instr *tex, void *data)
 static bool
 lower_ht_bias(nir_builder *b, nir_tex_instr *tex, void *data)
 {
-   if (tex->op != nir_texop_txb || tex->sampler_dim != GLSL_SAMPLER_DIM_2D ||
-       tex->is_shadow)
+   if (tex->op != nir_texop_txb || tex->is_shadow)
       return false;
+   /* probe: SGX_HT_BIAS_EPS added to the bias; SGX_HT_BIAS_GRAD=1 gradients */
+   const char *e = getenv("SGX_HT_BIAS_EPS");
+   int bi = nir_tex_instr_src_index(tex, nir_tex_src_bias);
+
+   if (e && bi >= 0) {
+      b->cursor = nir_before_instr(&tex->instr);
+      nir_def *v = tex->src[bi].src.ssa;
+      nir_src_rewrite(&tex->src[bi].src,
+                      nir_fadd(b, v, nir_imm_floatN_t(b, strtof(e, NULL), v->bit_size)));
+   }
+   if (!getenv("SGX_HT_BIAS_GRAD") || tex->sampler_dim != GLSL_SAMPLER_DIM_2D)
+      return e && bi >= 0;
    return lower_dep_lod(b, tex, data);
 }
 
